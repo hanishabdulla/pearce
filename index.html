@@ -25,6 +25,7 @@
           <span class="brand">PEARCE</span>
           <span class="sep">/</span>
           <button class="hud-btn" id="btn-prev-model" title="Previous model (←)">‹</button>
+          <span class="format-badge" id="model-format">STEP</span>
           <span class="model-name" id="model-name">LOADING…</span>
           <button class="hud-btn" id="btn-next-model" title="Next model (→)">›</button>
           <span class="model-meta" id="model-meta"></span>
@@ -37,8 +38,11 @@
             <button class="pill" data-render="xray" title="Key 3">X-RAY</button>
             <button class="pill" data-render="paper" title="Key 4">PAPER</button>
           </div>
-          <button class="hud-btn hud-btn-bordered" id="btn-upload" title="Load .glb / .gltf / .stl / .obj">
-            + LOAD
+          <button class="hud-btn hud-btn-bordered" id="btn-parts" title="Toggle CAD assembly tree (P)">
+            PARTS
+          </button>
+          <button class="hud-btn hud-btn-bordered" id="btn-upload" title="Load .step / .iges / .brep / .glb / .stl / .obj">
+            + LOAD CAD
           </button>
           <button class="hud-btn hud-btn-bordered" id="btn-camera" title="Enable / disable hand tracking (Space)">
             <span class="status-dot" id="camera-dot"></span>
@@ -47,21 +51,39 @@
         </div>
       </header>
 
+      <!-- Collapsible minimal CAD assembly part tree (hidden by default) -->
+      <aside class="parts-drawer" id="parts-drawer" aria-label="Assembly parts">
+        <div class="parts-header">
+          <span id="parts-count">ASSEMBLY · 0 PARTS</span>
+          <div class="parts-actions">
+            <button class="hud-btn" id="btn-isolate" title="Isolate selected part (I)">ISO</button>
+            <button class="hud-btn" id="btn-show-all" title="Show all parts">ALL</button>
+          </div>
+        </div>
+        <ul class="parts-list" id="parts-list"></ul>
+      </aside>
+
       <!-- Center idle prompt / camera start CTA -->
       <div class="center-prompt" id="center-prompt">
         <button class="start-cta" id="btn-start-cta">ENABLE HAND TRACKING</button>
         <div class="center-sub" id="center-sub">
-          NO CAMERA FEED SHOWN · LOCAL ON-DEVICE TRACKING · DRAG &amp; DROP ANY GLB / STL / OBJ
+          NO CAMERA FEED SHOWN · LOCAL OPENCASCADE CAD ENGINE · DROP .STEP / .IGES / .BREP / .GLB / .STL / .OBJ
         </div>
       </div>
 
       <!-- Drop overlay -->
       <div class="drop-overlay" id="drop-overlay">
-        <div class="drop-box">DROP 3D MODEL (.GLB · .GLTF · .STL · .OBJ)</div>
+        <div class="drop-box">DROP CAD OR 3D MODEL (.STEP · .IGES · .BREP · .GLB · .STL · .OBJ)</div>
       </div>
 
       <!-- Hidden file input -->
-      <input id="file-input" type="file" accept=".glb,.gltf,.stl,.obj,.bin,.png,.jpg,.jpeg" multiple hidden />
+      <input
+        id="file-input"
+        type="file"
+        accept=".step,.stp,.iges,.igs,.brep,.brp,.glb,.gltf,.stl,.obj,.bin,.png,.jpg,.jpeg"
+        multiple
+        hidden
+      />
 
       <!-- Bottom status bar & minimal gesture legend -->
       <footer class="hud-bottom">

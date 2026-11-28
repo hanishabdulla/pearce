@@ -4,6 +4,8 @@ export type InteractionMode = 'VIEW' | 'SECTION' | 'INSPECT';
 
 export type RenderMode = 'solid' | 'cad' | 'xray' | 'paper';
 
+export type ModelFormat = 'STEP' | 'IGES' | 'BREP' | 'GLB' | 'GLTF' | 'STL' | 'OBJ';
+
 export interface Vec2 {
   x: number;
   y: number;
@@ -116,7 +118,7 @@ export interface GestureFrame {
 export interface ModelCatalogItem {
   id: string;
   name: string;
-  subtitle: string;
+  format: ModelFormat;
   url: string;
   credit: string;
 }
@@ -126,4 +128,11 @@ export interface PartCallout {
   dimensions: string;
   anchorScreen: Vec2;
   grabbed: boolean;
+}
+
+export interface PartSummary {
+  id: number;
+  name: string;
+  visible: boolean;
+  dimensions: string;
 }

@@ -3,7 +3,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { MonochromeMaterials, type StyledMeshRecord } from './materials';
 import { AssemblyExploder, type AssemblyPart } from './explode';
 import { SectionController } from './section';
-import type { GestureFrame, InteractionMode, PartCallout, RenderMode, Vec2 } from '../types';
+import type { GestureFrame, InteractionMode, PartCallout, PartSummary, RenderMode, Vec2 } from '../types';
 
 interface QuatSample {
   timeMs: number;
@@ -55,6 +55,10 @@ export class ModelViewer {
   private raycaster = new THREE.Raycaster();
   private hoveredPart: AssemblyPart | null = null;
   private grabbedPart: AssemblyPart | null = null;
+  private pinnedPartId: number | null = null;
+  private isolatedPartId: number | null = null;
+  private mmPerUnit = 100;
+  private hasRealUnits = false;
 
   // Mouse / pointer fallback state
   private mouseDragging = false;
@@ -153,6 +157,18 @@ export class ModelViewer {
     return this.section.offset;
   }
 
+  get sectionOffsetMm(): number {
+    return this.section.offset * this.mmPerUnit;
+  }
+
+  get usesRealUnits(): boolean {
+    return this.hasRealUnits;
+  }
+
+  get isIsolated(): boolean {
+    return this.isolatedPartId !== null;
+  }
+
   get hasHoveredPart(): boolean {
     return this.hoveredPart !== null;
   }
@@ -197,7 +213,7 @@ export class ModelViewer {
     });
   }
 
-  setModel(root: THREE.Object3D): number {
+  setModel(root: THREE.Object3D, mmPerUnit = 100, hasRealUnits = false): number {
     // Clean up previous model
     if (this.currentRoot) {
       this.modelContainer.remove(this.currentRoot);
@@ -207,6 +223,10 @@ export class ModelViewer {
 
     this.hoveredPart = null;
     this.grabbedPart = null;
+    this.pinnedPartId = null;
+    this.isolatedPartId = null;
+    this.mmPerUnit = mmPerUnit;
+    this.hasRealUnits = hasRealUnits;
 
     this.currentRoot = root;
     this.modelContainer.add(root);
@@ -216,6 +236,66 @@ export class ModelViewer {
     this.resetView(true);
     this.refreshMaterialHighlights();
     return this.exploder.parts.length;
+  }
+
+  getPartSummaries(): PartSummary[] {
+    return this.exploder.parts.map((p) => ({
+      id: p.id,
+      name: p.name,
+      visible: p.object.visible,
+      dimensions: this.formatDims(p.size),
+    }));
+  }
+
+  togglePartVisibility(partId: number): void {
+    const part = this.exploder.parts.find((p) => p.id === partId);
+    if (!part) return;
+    part.object.visible = !part.object.visible;
+    this.isolatedPartId = null;
+    this.refreshMaterialHighlights();
+  }
+
+  setPinnedPart(partId: number | null): void {
+    this.pinnedPartId = partId;
+    this.refreshMaterialHighlights();
+  }
+
+  toggleIsolateActivePart(): boolean {
+    if (this.isolatedPartId !== null) {
+      this.showAllParts();
+      return false;
+    }
+    const active =
+      this.grabbedPart ??
+      this.hoveredPart ??
+      (this.pinnedPartId !== null
+        ? this.exploder.parts.find((p) => p.id === this.pinnedPartId) ?? null
+        : null);
+    if (!active) return false;
+    this.isolatedPartId = active.id;
+    for (const p of this.exploder.parts) {
+      p.object.visible = p.id === active.id;
+    }
+    this.refreshMaterialHighlights();
+    return true;
+  }
+
+  showAllParts(): void {
+    this.isolatedPartId = null;
+    this.pinnedPartId = null;
+    for (const p of this.exploder.parts) {
+      p.object.visible = true;
+    }
+    this.refreshMaterialHighlights();
+  }
+
+  private formatDims(size: THREE.Vector3): string {
+    const sx = size.x * this.mmPerUnit;
+    const sy = size.y * this.mmPerUnit;
+    const sz = size.z * this.mmPerUnit;
+    const fmt = (v: number) => (v >= 100 ? v.toFixed(0) : v.toFixed(1));
+    const unit = this.hasRealUnits ? 'MM' : 'U';
+    return `${fmt(sx)}×${fmt(sy)}×${fmt(sz)} ${unit}`;
   }
 
   setRenderMode(mode: RenderMode): void {
@@ -263,6 +343,11 @@ export class ModelViewer {
     this.section.reset();
     this.hoveredPart = null;
     this.grabbedPart = null;
+    this.pinnedPartId = null;
+    this.isolatedPartId = null;
+    for (const p of this.exploder.parts) {
+      p.object.visible = true;
+    }
     this.refreshMaterialHighlights();
 
     if (immediate) {
@@ -422,9 +507,9 @@ export class ModelViewer {
 
     let hitPart: AssemblyPart | null = null;
     for (const hit of hits) {
-      if ((hit.object as THREE.Mesh).isMesh) {
+      if ((hit.object as THREE.Mesh).isMesh && hit.object.visible) {
         const p = this.exploder.meshToPart.get(hit.object as THREE.Mesh);
-        if (p) {
+        if (p && p.object.visible) {
           hitPart = p;
           break;
         }
@@ -438,8 +523,12 @@ export class ModelViewer {
   }
 
   private refreshMaterialHighlights(): void {
-    const focus = this.grabbedPart ?? this.hoveredPart;
-    const set = focus ? new Set(focus.meshes) : null;
+    const pinned =
+      this.pinnedPartId !== null
+        ? this.exploder.parts.find((p) => p.id === this.pinnedPartId) ?? null
+        : null;
+    const focus = this.grabbedPart ?? this.hoveredPart ?? pinned;
+    const set = focus && this.isolatedPartId === null ? new Set(focus.meshes) : null;
     this.materials.applyRenderMode(
       this.styledRecords,
       this.renderMode,
@@ -452,8 +541,12 @@ export class ModelViewer {
    * Computes projected screen callout for the hovered/grabbed part in INSPECT mode.
    */
   getActivePartCallout(): PartCallout | null {
-    const part = this.grabbedPart ?? this.hoveredPart;
-    if (!part) return null;
+    const pinned =
+      this.pinnedPartId !== null
+        ? this.exploder.parts.find((p) => p.id === this.pinnedPartId) ?? null
+        : null;
+    const part = this.grabbedPart ?? this.hoveredPart ?? pinned;
+    if (!part || !part.object.visible) return null;
 
     const box = new THREE.Box3();
     for (const m of part.meshes) {
@@ -465,8 +558,7 @@ export class ModelViewer {
 
     const sx = (projected.x + 1) * 0.5;
     const sy = (1 - projected.y) * 0.5;
-    const mm = (v: number) => `${(v * 100).toFixed(0)}`;
-    const dims = `${mm(part.size.x)}×${mm(part.size.y)}×${mm(part.size.z)} MM`;
+    const dims = this.formatDims(part.size);
 
     return {
       name: part.name,

@@ -4,7 +4,7 @@ import { HandTracker } from './tracking/handTracker';
 import { GestureEngine, actionLabel } from './gestures/engine';
 import { HudRenderer } from './ui/hud';
 import { MicroSfx } from './ui/sfx';
-import { MODEL_CATALOG, loadModelFromUrl, loadModelsFromFiles } from './loaders/load';
+import { MODEL_CATALOG, loadModelFromUrl, loadModelsFromFiles, type LoadedModelResult } from './loaders/load';
 import type { ActiveAction, InteractionMode, RenderMode } from './types';
 
 // DOM Elements
@@ -12,6 +12,7 @@ const glCanvas = document.getElementById('gl-canvas') as HTMLCanvasElement;
 const hudCanvas = document.getElementById('hud-canvas') as HTMLCanvasElement;
 const trackerVideo = document.getElementById('tracker-video') as HTMLVideoElement;
 
+const modelFormatEl = document.getElementById('model-format')!;
 const modelNameEl = document.getElementById('model-name')!;
 const modelMetaEl = document.getElementById('model-meta')!;
 const statusTextEl = document.getElementById('status-text')!;
@@ -19,6 +20,7 @@ const handsReadoutEl = document.getElementById('hands-readout')!;
 
 const btnPrevModel = document.getElementById('btn-prev-model')!;
 const btnNextModel = document.getElementById('btn-next-model')!;
+const btnParts = document.getElementById('btn-parts')!;
 const btnUpload = document.getElementById('btn-upload')!;
 const btnCamera = document.getElementById('btn-camera')!;
 const cameraDot = document.getElementById('camera-dot')!;
@@ -28,6 +30,12 @@ const centerPrompt = document.getElementById('center-prompt')!;
 const centerSub = document.getElementById('center-sub')!;
 const dropOverlay = document.getElementById('drop-overlay')!;
 const fileInput = document.getElementById('file-input') as HTMLInputElement;
+
+const partsDrawer = document.getElementById('parts-drawer')!;
+const partsCountEl = document.getElementById('parts-count')!;
+const partsListEl = document.getElementById('parts-list')!;
+const btnIsolate = document.getElementById('btn-isolate')!;
+const btnShowAll = document.getElementById('btn-show-all')!;
 
 const btnExplode = document.getElementById('btn-explode')!;
 const btnReset = document.getElementById('btn-reset')!;
@@ -46,24 +54,99 @@ const sfx = new MicroSfx();
 
 let catalogIndex = 0;
 let trackingBusy = false;
-let currentModelInfo = '';
+let selectedPartId: number | null = null;
+let loadSeq = 0;
 
 // ------------------------------------------------------------------
-// Model Loading
+// CAD Assembly Part Tree Drawer
 // ------------------------------------------------------------------
+function refreshPartsDrawer(): void {
+  const summaries = viewer.getPartSummaries();
+  partsCountEl.textContent = `ASSEMBLY · ${summaries.length} ${summaries.length === 1 ? 'SOLID' : 'SOLIDS'}`;
+  partsListEl.innerHTML = '';
+
+  for (const part of summaries) {
+    const li = document.createElement('li');
+    li.className = 'part-row';
+    if (!part.visible) li.classList.add('hidden-part');
+    if (selectedPartId === part.id) li.classList.add('selected');
+
+    const visBtn = document.createElement('button');
+    visBtn.className = 'part-vis-btn';
+    visBtn.textContent = part.visible ? '●' : '○';
+    visBtn.title = part.visible ? 'Hide solid' : 'Show solid';
+    visBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      viewer.togglePartVisibility(part.id);
+      refreshPartsDrawer();
+    });
+
+    const nameSpan = document.createElement('span');
+    nameSpan.className = 'part-row-name';
+    nameSpan.textContent = part.name;
+
+    const dimSpan = document.createElement('span');
+    dimSpan.className = 'part-row-dim';
+    dimSpan.textContent = part.dimensions;
+
+    li.append(visBtn, nameSpan, dimSpan);
+    li.addEventListener('click', () => {
+      selectedPartId = selectedPartId === part.id ? null : part.id;
+      viewer.setPinnedPart(selectedPartId);
+      refreshPartsDrawer();
+    });
+
+    partsListEl.appendChild(li);
+  }
+}
+
+function togglePartsDrawer(): void {
+  const open = partsDrawer.classList.toggle('open');
+  btnParts.classList.toggle('active', open);
+  if (open) refreshPartsDrawer();
+}
+
+// ------------------------------------------------------------------
+// Model Loading (STEP / IGES / BREP via local OpenCASCADE + GLB / STL / OBJ)
+// ------------------------------------------------------------------
+function applyLoadedModel(res: LoadedModelResult, credit: string): void {
+  const parts = viewer.setModel(res.root, res.mmPerUnit, res.hasRealUnits);
+  selectedPartId = null;
+
+  modelFormatEl.textContent = res.format;
+  modelNameEl.textContent = res.name;
+
+  const metaPieces: string[] = [`${parts} ${parts === 1 ? 'PART' : 'PARTS'}`];
+  if (res.brepFaceCount > 0) {
+    metaPieces.push(`${res.brepFaceCount} B-REP FACES`);
+  } else {
+    metaPieces.push(`${(res.triangleCount / 1000).toFixed(1)}K TRIS`);
+  }
+  if (res.hasRealUnits) {
+    const [x, y, z] = res.envelopeMm;
+    const fmt = (v: number) => (v >= 100 ? v.toFixed(0) : v.toFixed(1));
+    metaPieces.push(`${fmt(x)}×${fmt(y)}×${fmt(z)} MM`);
+  }
+  metaPieces.push(credit);
+  modelMetaEl.textContent = metaPieces.join(' · ');
+
+  refreshPartsDrawer();
+}
+
 async function loadCatalogModel(index: number): Promise<void> {
+  const seq = ++loadSeq;
   catalogIndex = (index + MODEL_CATALOG.length) % MODEL_CATALOG.length;
   const item = MODEL_CATALOG[catalogIndex];
-  modelNameEl.textContent = `LOADING ${item.name}…`;
-  modelMetaEl.textContent = '';
+  modelFormatEl.textContent = item.format;
+  modelNameEl.textContent = `TESSELLATING ${item.name}…`;
+  modelMetaEl.textContent = item.format === 'STEP' || item.format === 'IGES' ? 'OPENCASCADE WASM' : '';
 
   try {
     const res = await loadModelFromUrl(item.url, item.name);
-    const parts = viewer.setModel(res.root);
-    modelNameEl.textContent = item.name;
-    currentModelInfo = `${parts} PARTS · ${(res.triangleCount / 1000).toFixed(1)}K TRIS · ${item.credit}`;
-    modelMetaEl.textContent = currentModelInfo;
+    if (seq !== loadSeq) return;
+    applyLoadedModel(res, item.credit);
   } catch (err) {
+    if (seq !== loadSeq) return;
     console.error(err);
     modelNameEl.textContent = `FAILED: ${item.name}`;
     modelMetaEl.textContent = err instanceof Error ? err.message : 'LOAD ERROR';
@@ -72,17 +155,19 @@ async function loadCatalogModel(index: number): Promise<void> {
 
 async function handleDroppedFiles(files: FileList | File[]): Promise<void> {
   if (!files || files.length === 0) return;
-  modelNameEl.textContent = 'LOADING CUSTOM MODEL…';
-  modelMetaEl.textContent = '';
+  const seq = ++loadSeq;
+  modelFormatEl.textContent = 'CAD';
+  modelNameEl.textContent = 'IMPORTING CAD MODEL…';
+  modelMetaEl.textContent = 'OPENCASCADE / MESH LOADER';
+
   try {
     const res = await loadModelsFromFiles(files);
-    const parts = viewer.setModel(res.root);
-    modelNameEl.textContent = res.name;
-    currentModelInfo = `${parts} PARTS · ${(res.triangleCount / 1000).toFixed(1)}K TRIS · LOCAL FILE`;
-    modelMetaEl.textContent = currentModelInfo;
+    if (seq !== loadSeq) return;
+    applyLoadedModel(res, 'LOCAL FILE');
   } catch (err) {
+    if (seq !== loadSeq) return;
     console.error(err);
-    modelNameEl.textContent = 'LOAD FAILED';
+    modelNameEl.textContent = 'IMPORT FAILED';
     modelMetaEl.textContent = err instanceof Error ? err.message : 'UNSUPPORTED FORMAT';
   }
 }
@@ -113,7 +198,8 @@ function updateCameraUi(state: 'off' | 'loading' | 'live' | 'error', errorMsg?: 
     cameraLabel.textContent = 'TRACKING OFF';
     btnStartCta.textContent = 'ENABLE HAND TRACKING';
     btnStartCta.classList.remove('passive');
-    centerSub.textContent = 'NO CAMERA FEED SHOWN · LOCAL ON-DEVICE TRACKING · DRAG & DROP ANY GLB / STL / OBJ';
+    centerSub.textContent =
+      'NO CAMERA FEED SHOWN · LOCAL OPENCASCADE CAD ENGINE · DROP .STEP / .IGES / .BREP / .GLB / .STL / .OBJ';
     centerPrompt.classList.remove('hidden');
   }
 }
@@ -175,11 +261,23 @@ function highlightLegend(action: ActiveAction): void {
 // ------------------------------------------------------------------
 // UI Event Wiring
 // ------------------------------------------------------------------
-btnPrevModel.addEventListener('click', () => loadCatalogModel(catalogIndex - 1));
-btnNextModel.addEventListener('click', () => loadCatalogModel(catalogIndex + 1));
+btnPrevModel.addEventListener('click', () => void loadCatalogModel(catalogIndex - 1));
+btnNextModel.addEventListener('click', () => void loadCatalogModel(catalogIndex + 1));
+btnParts.addEventListener('click', () => togglePartsDrawer());
 btnCamera.addEventListener('click', () => void toggleTracking());
 btnStartCta.addEventListener('click', () => {
   if (!tracker.isRunning) void toggleTracking();
+});
+
+btnIsolate.addEventListener('click', () => {
+  viewer.toggleIsolateActivePart();
+  refreshPartsDrawer();
+});
+
+btnShowAll.addEventListener('click', () => {
+  selectedPartId = null;
+  viewer.showAllParts();
+  refreshPartsDrawer();
 });
 
 btnUpload.addEventListener('click', () => fileInput.click());
@@ -196,7 +294,9 @@ btnExplode.addEventListener('click', () => {
 });
 
 btnReset.addEventListener('click', () => {
+  selectedPartId = null;
   viewer.resetView(false);
+  refreshPartsDrawer();
   sfx.reset();
 });
 
@@ -221,7 +321,7 @@ for (const btn of modeButtons) {
   });
 }
 
-// Drag & drop custom 3D models anywhere on viewport
+// Drag & drop custom CAD / 3D models anywhere on viewport
 let dragDepth = 0;
 window.addEventListener('dragenter', (e) => {
   e.preventDefault();
@@ -256,11 +356,18 @@ window.addEventListener('keydown', (e) => {
     const next = viewer.cycleInteractionMode();
     setInteractionMode(next);
     sfx.modeSwitch();
+  } else if (k === 'p') {
+    togglePartsDrawer();
+  } else if (k === 'i') {
+    viewer.toggleIsolateActivePart();
+    refreshPartsDrawer();
   } else if (k === 'e') {
     viewer.toggleExplode();
     sfx.engage();
   } else if (k === 'r') {
+    selectedPartId = null;
     viewer.resetView(false);
+    refreshPartsDrawer();
     sfx.reset();
   } else if (k === 'a') {
     const on = sfx.toggle();
@@ -302,14 +409,17 @@ function tick(now: number): void {
     sfx.modeSwitch();
   }
   if (gFrame.resetTriggered) {
+    selectedPartId = null;
     viewer.resetView(false);
+    refreshPartsDrawer();
     sfx.reset();
   }
 
   viewer.applyGestureFrame(gFrame, now, dt);
   viewer.render(now, dt, snapshot.activeCount);
 
-  const callout = viewer.currentInteractionMode === 'INSPECT' ? viewer.getActivePartCallout() : null;
+  const showCallout = viewer.currentInteractionMode === 'INSPECT' || selectedPartId !== null;
+  const callout = showCallout ? viewer.getActivePartCallout() : null;
   hud.render(snapshot, gFrame, callout, viewer.currentRenderMode === 'paper');
 
   // Update minimal HUD readouts
@@ -317,9 +427,10 @@ function tick(now: number): void {
   highlightLegend(gFrame.action);
 
   if (viewer.currentInteractionMode === 'SECTION') {
-    const zVal = (viewer.sectionOffset * 100).toFixed(1);
-    const sign = viewer.sectionOffset >= 0 ? '+' : '';
-    statusTextEl.textContent = `SECTION · Y ${sign}${zVal}`;
+    const val = viewer.sectionOffsetMm.toFixed(1);
+    const sign = viewer.sectionOffsetMm >= 0 ? '+' : '';
+    const unit = viewer.usesRealUnits ? 'MM' : 'U';
+    statusTextEl.textContent = `SECTION · Y ${sign}${val} ${unit}`;
   } else if (callout) {
     statusTextEl.textContent = `INSPECT · ${callout.name}`;
   } else if (viewer.explodeFactor > 0.02 && gFrame.action === 'idle') {
@@ -334,6 +445,6 @@ function tick(now: number): void {
   }
 }
 
-// Boot
+// Boot on the real STEP AP214 Mechanical Assembly
 void loadCatalogModel(0);
 requestAnimationFrame(tick);

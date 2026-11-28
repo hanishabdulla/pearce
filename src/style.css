@@ -168,9 +168,112 @@ body,
   font-weight: 500;
 }
 
+.format-badge {
+  border: 1px solid var(--line-strong);
+  color: var(--fg);
+  font-size: 9px;
+  padding: 2px 5px;
+  letter-spacing: 0.14em;
+}
+
 .model-meta {
   color: var(--fg-dim);
   font-size: 10px;
+}
+
+/* Minimal collapsible CAD assembly tree */
+.parts-drawer {
+  position: fixed;
+  top: 58px;
+  right: 20px;
+  bottom: 58px;
+  width: 248px;
+  z-index: 6;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  backdrop-filter: blur(10px);
+  display: flex;
+  flex-direction: column;
+  opacity: 0;
+  transform: translateX(12px);
+  pointer-events: none;
+  transition: opacity 160ms ease, transform 160ms ease;
+}
+
+.parts-drawer.open {
+  opacity: 1;
+  transform: translateX(0);
+  pointer-events: auto;
+}
+
+.parts-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+  font-size: 9px;
+  color: var(--fg-dim);
+}
+
+.parts-actions {
+  display: flex;
+  gap: 2px;
+}
+
+.parts-list {
+  list-style: none;
+  overflow-y: auto;
+  flex: 1;
+  padding: 4px 0;
+}
+
+.part-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 10px;
+  cursor: pointer;
+  color: var(--fg-dim);
+  font-size: 10px;
+  transition: background-color 100ms ease, color 100ms ease;
+}
+
+.part-row:hover,
+.part-row.selected {
+  background: var(--fg-faint);
+  color: var(--fg);
+}
+
+.part-row.hidden-part {
+  opacity: 0.36;
+  text-decoration: line-through;
+}
+
+.part-row-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+}
+
+.part-row-dim {
+  font-size: 8.5px;
+  color: var(--fg-dim);
+  flex-shrink: 0;
+}
+
+.part-vis-btn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  cursor: pointer;
+  padding: 0 3px;
+  line-height: 1;
 }
 
 .pill-group {
