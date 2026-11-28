@@ -214,9 +214,9 @@ export class ModelViewer {
   }
 
   setModel(root: THREE.Object3D, mmPerUnit = 100, hasRealUnits = false): number {
-    // Clean up previous model
-    if (this.currentRoot) {
-      this.modelContainer.remove(this.currentRoot);
+    // Clean up previous model and any user-added 2D->3D parts
+    if (this.modelContainer.children.length > 0) {
+      this.modelContainer.clear();
       this.materials.disposeRecords(this.styledRecords);
       this.styledRecords = [];
     }
@@ -236,6 +236,21 @@ export class ModelViewer {
     this.resetView(true);
     this.refreshMaterialHighlights();
     return this.exploder.parts.length;
+  }
+
+  setModelFromObject(root: THREE.Object3D, name: string): number {
+    root.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(root);
+    const center = box.getCenter(new THREE.Vector3());
+    const sphere = box.getBoundingSphere(new THREE.Sphere());
+    const scale = 1.0 / Math.max(sphere.radius, 1e-4);
+
+    const wrapper = new THREE.Group();
+    wrapper.name = name;
+    root.position.sub(center).multiplyScalar(scale);
+    root.scale.multiplyScalar(scale);
+    wrapper.add(root);
+    return this.setModel(wrapper, 100, false);
   }
 
   getPartSummaries(): PartSummary[] {
@@ -287,6 +302,87 @@ export class ModelViewer {
       p.object.visible = true;
     }
     this.refreshMaterialHighlights();
+  }
+
+  /**
+   * Appends a newly generated 3D piece (e.g. from a 2D CAD diagram) directly into the
+   * current assembly, styled in the active monochrome render mode and ready to pinch-drag.
+   */
+  addPartToAssembly(partRoot: THREE.Object3D, name: string, targetScale = 0.55): number {
+    partRoot.updateMatrixWorld(true);
+    const rawBox = new THREE.Box3().setFromObject(partRoot);
+    const rawCenter = rawBox.getCenter(new THREE.Vector3());
+    const rawSphere = rawBox.getBoundingSphere(new THREE.Sphere());
+    const scale = targetScale / Math.max(rawSphere.radius, 1e-4);
+
+    const wrapper = new THREE.Group();
+    wrapper.name = name;
+    partRoot.position.sub(rawCenter).multiplyScalar(scale);
+    partRoot.scale.multiplyScalar(scale);
+    wrapper.add(partRoot);
+
+    // Place cleanly alongside the existing assembly so it's immediately visible to grab & fit
+    const existingCount = this.exploder.parts.length;
+    const offsetAngle = (existingCount % 6) * 0.55;
+    wrapper.position.set(
+      0.85 * Math.cos(offsetAngle),
+      0.15 * Math.sin(offsetAngle),
+      0.25 * Math.sin(offsetAngle),
+    );
+
+    this.modelContainer.add(wrapper);
+    const newRecords = this.materials.instrumentObject(wrapper, this.renderMode);
+    this.styledRecords.push(...newRecords);
+
+    const added = this.exploder.addPart(wrapper, name);
+    this.pinnedPartId = added.id;
+    this.isolatedPartId = null;
+    this.lastInteractMs = performance.now();
+    this.refreshMaterialHighlights();
+    return added.id;
+  }
+
+  rotatePinnedPart(axis: 'x' | 'y' | 'z', radians: number): void {
+    const part =
+      this.pinnedPartId !== null
+        ? this.exploder.parts.find((p) => p.id === this.pinnedPartId)
+        : null;
+    if (!part) return;
+    part.object.rotation[axis] += radians;
+    this.lastInteractMs = performance.now();
+  }
+
+  scalePinnedPart(factor: number): void {
+    const part =
+      this.pinnedPartId !== null
+        ? this.exploder.parts.find((p) => p.id === this.pinnedPartId)
+        : null;
+    if (!part) return;
+    const next = Math.max(0.15, Math.min(4, part.object.scale.x * factor));
+    part.object.scale.setScalar(next);
+    this.lastInteractMs = performance.now();
+  }
+
+  removePinnedPart(): boolean {
+    if (this.pinnedPartId === null) return false;
+    const removed = this.exploder.removePart(this.pinnedPartId);
+    if (!removed) return false;
+
+    const removedMeshes = new Set(removed.meshes);
+    const keep: StyledMeshRecord[] = [];
+    const drop: StyledMeshRecord[] = [];
+    for (const rec of this.styledRecords) {
+      if (removedMeshes.has(rec.mesh)) drop.push(rec);
+      else keep.push(rec);
+    }
+    this.styledRecords = keep;
+    this.materials.disposeRecords(drop);
+    removed.object.parent?.remove(removed.object);
+    this.pinnedPartId = null;
+    this.hoveredPart = null;
+    this.grabbedPart = null;
+    this.refreshMaterialHighlights();
+    return true;
   }
 
   private formatDims(size: THREE.Vector3): string {

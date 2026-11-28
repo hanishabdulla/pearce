@@ -38,11 +38,14 @@
             <button class="pill" data-render="xray" title="Key 3">X-RAY</button>
             <button class="pill" data-render="paper" title="Key 4">PAPER</button>
           </div>
+          <button class="hud-btn hud-btn-bordered" id="btn-2d" title="Import 2D CAD diagram (.jpg/.png/.svg) → 3D piece (D)">
+            + 2D→3D
+          </button>
           <button class="hud-btn hud-btn-bordered" id="btn-parts" title="Toggle CAD assembly tree (P)">
             PARTS
           </button>
-          <button class="hud-btn hud-btn-bordered" id="btn-upload" title="Load .step / .iges / .brep / .glb / .stl / .obj">
-            + LOAD CAD
+          <button class="hud-btn hud-btn-bordered" id="btn-upload" title="Load .step / .iges / .brep / .glb / .stl / .obj / .jpg / .png">
+            + LOAD
           </button>
           <button class="hud-btn hud-btn-bordered" id="btn-camera" title="Enable / disable hand tracking (Space)">
             <span class="status-dot" id="camera-dot"></span>
@@ -61,27 +64,132 @@
           </div>
         </div>
         <ul class="parts-list" id="parts-list"></ul>
+        <div class="parts-footer hidden" id="parts-transform-bar">
+          <button class="hud-btn" id="btn-part-rx" title="Rotate selected part 90° X">RX</button>
+          <button class="hud-btn" id="btn-part-ry" title="Rotate selected part 90° Y">RY</button>
+          <button class="hud-btn" id="btn-part-rz" title="Rotate selected part 90° Z">RZ</button>
+          <button class="hud-btn" id="btn-part-smaller" title="Scale part down">−</button>
+          <button class="hud-btn" id="btn-part-bigger" title="Scale part up">+</button>
+          <button class="hud-btn" id="btn-part-delete" title="Remove part from assembly">DEL</button>
+        </div>
       </aside>
+
+      <!-- Minimal 2D CAD Diagram → 3D Solid Synthesis Panel -->
+      <section class="diagram-modal hidden" id="diagram-modal" aria-label="2D CAD diagram to 3D converter">
+        <div class="diagram-card">
+          <div class="diagram-head">
+            <div>
+              <span class="diagram-title">2D DIAGRAM → 3D CAD</span>
+              <span class="diagram-sub" id="diagram-source-name">SELECT A .JPG / .PNG / .SVG BLUEPRINT</span>
+            </div>
+            <button class="hud-btn" id="btn-diagram-close" title="Close (Esc)">✕</button>
+          </div>
+
+          <div class="diagram-body">
+            <div class="diagram-preview-col">
+              <canvas id="diagram-preview" width="240" height="240"></canvas>
+              <div class="diagram-stats" id="diagram-stats">READY</div>
+              <div class="diagram-samples">
+                <button class="hud-btn hud-btn-bordered" id="btn-diagram-upload">CHOOSE JPG/PNG</button>
+                <button class="hud-btn hud-btn-bordered" id="btn-sample-flange">SAMPLE: FLANGE</button>
+                <button class="hud-btn hud-btn-bordered" id="btn-sample-nozzle">SAMPLE: NOZZLE</button>
+              </div>
+            </div>
+
+            <div class="diagram-controls">
+              <div class="ctrl-group">
+                <span class="ctrl-label">SYNTHESIS <em id="diagram-rec"></em></span>
+                <div class="pill-group" id="diagram-mode-pills">
+                  <button class="pill active" data-dmode="extrude">EXTRUDE</button>
+                  <button class="pill" data-dmode="revolve">REVOLVE 360°</button>
+                  <button class="pill" data-dmode="relief">RELIEF</button>
+                </div>
+              </div>
+
+              <div class="ctrl-group">
+                <span class="ctrl-label">DETECTION</span>
+                <div class="pill-group" id="diagram-style-pills">
+                  <button class="pill active" data-dstyle="auto">AUTO</button>
+                  <button class="pill" data-dstyle="outline">OUTLINE</button>
+                  <button class="pill" data-dstyle="silhouette">SILHOUETTE</button>
+                </div>
+              </div>
+
+              <div class="ctrl-group">
+                <span class="ctrl-label">ORIENTATION</span>
+                <div class="pill-group" id="diagram-orient-pills">
+                  <button class="pill active" data-dorient="upright">UPRIGHT</button>
+                  <button class="pill" data-dorient="flat">FLAT</button>
+                  <button class="pill" data-dorient="side">SIDE</button>
+                </div>
+              </div>
+
+              <label class="slider-row">
+                <span>THICKNESS</span>
+                <input type="range" id="sl-thickness" min="0.04" max="0.60" step="0.01" value="0.16" />
+                <span class="slider-val" id="val-thickness">16%</span>
+              </label>
+
+              <label class="slider-row">
+                <span>THRESHOLD</span>
+                <input type="range" id="sl-threshold" min="-0.32" max="0.32" step="0.01" value="0" />
+                <span class="slider-val" id="val-threshold">AUTO</span>
+              </label>
+
+              <label class="slider-row">
+                <span>SMOOTH</span>
+                <input type="range" id="sl-smooth" min="0" max="1" step="0.02" value="0.38" />
+                <span class="slider-val" id="val-smooth">38%</span>
+              </label>
+
+              <label class="slider-row">
+                <span>PART SIZE</span>
+                <input type="range" id="sl-size" min="0.20" max="1.10" step="0.02" value="0.55" />
+                <span class="slider-val" id="val-size">55%</span>
+              </label>
+
+              <div class="toggle-row">
+                <label><input type="checkbox" id="chk-bevel" checked /> BEVEL EDGES</label>
+                <label><input type="checkbox" id="chk-denoise" checked /> CLEAN NOISE</label>
+              </div>
+            </div>
+          </div>
+
+          <div class="diagram-foot">
+            <span class="diagram-hint">ADDED PIECES CAN BE PINCH-DRAGGED ONTO THE ASSEMBLY IN INSPECT MODE</span>
+            <div class="diagram-foot-actions">
+              <button class="hud-btn hud-btn-bordered" id="btn-diagram-replace">OPEN AS NEW</button>
+              <button class="hud-btn primary-btn" id="btn-diagram-add">+ ADD TO ASSEMBLY</button>
+            </div>
+          </div>
+        </div>
+      </section>
 
       <!-- Center idle prompt / camera start CTA -->
       <div class="center-prompt" id="center-prompt">
         <button class="start-cta" id="btn-start-cta">ENABLE HAND TRACKING</button>
         <div class="center-sub" id="center-sub">
-          NO CAMERA FEED SHOWN · LOCAL OPENCASCADE CAD ENGINE · DROP .STEP / .IGES / .BREP / .GLB / .STL / .OBJ
+          NO CAMERA FEED SHOWN · DROP .STEP / .IGES / .GLB / .STL OR 2D .JPG/.PNG CAD DIAGRAMS
         </div>
       </div>
 
       <!-- Drop overlay -->
       <div class="drop-overlay" id="drop-overlay">
-        <div class="drop-box">DROP CAD OR 3D MODEL (.STEP · .IGES · .BREP · .GLB · .STL · .OBJ)</div>
+        <div class="drop-box">DROP 3D CAD (.STEP · .IGES · .GLB · .STL) OR 2D DIAGRAM (.JPG · .PNG · .SVG)</div>
       </div>
 
-      <!-- Hidden file input -->
+      <!-- Hidden file inputs -->
       <input
         id="file-input"
         type="file"
-        accept=".step,.stp,.iges,.igs,.brep,.brp,.glb,.gltf,.stl,.obj,.bin,.png,.jpg,.jpeg"
+        accept=".step,.stp,.iges,.igs,.brep,.brp,.glb,.gltf,.stl,.obj,.bin,.png,.jpg,.jpeg,.webp,.svg"
         multiple
+        hidden
+      />
+      <input
+        id="diagram-file-input"
+        type="file"
+        accept=".jpg,.jpeg,.png,.webp,.svg,image/*"
         hidden
       />
 

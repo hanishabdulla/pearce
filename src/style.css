@@ -276,6 +276,202 @@ body,
   line-height: 1;
 }
 
+.parts-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 8px;
+  border-top: 1px solid var(--line);
+}
+
+.parts-footer.hidden {
+  display: none;
+}
+
+/* Minimal monochrome 2D CAD diagram -> 3D modal */
+.diagram-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 15;
+  background: rgba(0, 0, 0, 0.72);
+  backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.diagram-modal.hidden {
+  display: none;
+}
+
+body.theme-paper .diagram-modal {
+  background: rgba(244, 244, 242, 0.78);
+}
+
+.diagram-card {
+  width: min(640px, 100%);
+  border: 1px solid var(--line-strong);
+  background: var(--bg);
+  color: var(--fg);
+  display: flex;
+  flex-direction: column;
+}
+
+.diagram-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.diagram-title {
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  margin-right: 12px;
+}
+
+.diagram-sub {
+  color: var(--fg-dim);
+  font-size: 9.5px;
+}
+
+.diagram-body {
+  display: grid;
+  grid-template-columns: 242px 1fr;
+  gap: 18px;
+  padding: 16px;
+}
+
+.diagram-preview-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+#diagram-preview {
+  width: 240px;
+  height: 240px;
+  border: 1px solid var(--line);
+  display: block;
+}
+
+.diagram-stats {
+  font-size: 9px;
+  color: var(--fg-dim);
+  letter-spacing: 0.12em;
+}
+
+.diagram-samples {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.diagram-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.ctrl-group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.ctrl-label {
+  font-size: 9px;
+  color: var(--fg-dim);
+  display: flex;
+  justify-content: space-between;
+}
+
+.ctrl-label em {
+  font-style: normal;
+  color: var(--fg);
+}
+
+.slider-row {
+  display: grid;
+  grid-template-columns: 78px 1fr 44px;
+  align-items: center;
+  gap: 8px;
+  font-size: 9.5px;
+  color: var(--fg-dim);
+}
+
+.slider-row input[type='range'] {
+  accent-color: var(--fg);
+  width: 100%;
+  cursor: pointer;
+}
+
+.slider-val {
+  text-align: right;
+  color: var(--fg);
+  font-size: 9.5px;
+}
+
+.toggle-row {
+  display: flex;
+  gap: 16px;
+  font-size: 9.5px;
+  color: var(--fg-dim);
+  padding-top: 2px;
+}
+
+.toggle-row label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.toggle-row input[type='checkbox'] {
+  accent-color: var(--fg);
+}
+
+.diagram-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--line);
+}
+
+.diagram-hint {
+  font-size: 8.5px;
+  color: var(--fg-dim);
+}
+
+.diagram-foot-actions {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.primary-btn {
+  border: 1px solid var(--fg);
+  background: var(--fg);
+  color: var(--bg);
+  font-weight: 600;
+  padding: 6px 12px;
+}
+
+.primary-btn:hover {
+  opacity: 0.86;
+  color: var(--bg);
+}
+
+@media (max-width: 680px) {
+  .diagram-body {
+    grid-template-columns: 1fr;
+  }
+}
+
 .pill-group {
   display: inline-flex;
   align-items: center;

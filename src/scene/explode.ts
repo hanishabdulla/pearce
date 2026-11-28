@@ -222,6 +222,50 @@ export class AssemblyExploder {
     }
   }
 
+  /**
+   * Dynamically registers a newly synthesized 3D piece into the current assembly
+   * so it participates in Explode, Inspect raycasting, and hand pull-out.
+   */
+  addPart(node: THREE.Object3D, name: string): AssemblyPart {
+    node.updateMatrixWorld(true);
+    const meshes = collectRealMeshes(node);
+    const box = new THREE.Box3();
+    for (const m of meshes) box.expandByObject(m);
+    const center = box.getCenter(new THREE.Vector3());
+    const size = box.getSize(new THREE.Vector3());
+
+    const nextId = this.parts.reduce((m, p) => Math.max(m, p.id), -1) + 1;
+    const explodeOffset = center.length() > 0.05 ? center.clone().normalize().multiplyScalar(0.55) : new THREE.Vector3(0.55, 0.2, 0);
+
+    const part: AssemblyPart = {
+      id: nextId,
+      name: cleanPartName(name, nextId),
+      object: node,
+      meshes,
+      basePosition: node.position.clone(),
+      explodeOffset,
+      pullOffset: new THREE.Vector3(),
+      pullTarget: new THREE.Vector3(),
+      size,
+    };
+
+    this.parts.push(part);
+    for (const m of meshes) {
+      this.meshToPart.set(m, part);
+    }
+    return part;
+  }
+
+  removePart(partId: number): AssemblyPart | null {
+    const idx = this.parts.findIndex((p) => p.id === partId);
+    if (idx === -1) return null;
+    const [removed] = this.parts.splice(idx, 1);
+    for (const m of removed.meshes) {
+      this.meshToPart.delete(m);
+    }
+    return removed;
+  }
+
   update(dt: number): void {
     // Critically damped spring for explode factor
     const stiffness = 120;

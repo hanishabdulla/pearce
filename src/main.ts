@@ -5,6 +5,19 @@ import { GestureEngine, actionLabel } from './gestures/engine';
 import { HudRenderer } from './ui/hud';
 import { MicroSfx } from './ui/sfx';
 import { MODEL_CATALOG, loadModelFromUrl, loadModelsFromFiles, type LoadedModelResult } from './loaders/load';
+import {
+  DEFAULT_DIAGRAM_PARAMS,
+  analyzeDiagram,
+  build3DFromDiagram,
+  createSampleDiagram,
+  decodeImageFile,
+  renderDiagramPreview,
+  type ConvertMode,
+  type Diagram2DParams,
+  type DiagramAnalysis,
+  type InputStyle,
+  type OrientationPreset,
+} from './loaders/diagram2d';
 import type { ActiveAction, InteractionMode, RenderMode } from './types';
 
 // DOM Elements
@@ -20,6 +33,7 @@ const handsReadoutEl = document.getElementById('hands-readout')!;
 
 const btnPrevModel = document.getElementById('btn-prev-model')!;
 const btnNextModel = document.getElementById('btn-next-model')!;
+const btn2D = document.getElementById('btn-2d')!;
 const btnParts = document.getElementById('btn-parts')!;
 const btnUpload = document.getElementById('btn-upload')!;
 const btnCamera = document.getElementById('btn-camera')!;
@@ -30,12 +44,49 @@ const centerPrompt = document.getElementById('center-prompt')!;
 const centerSub = document.getElementById('center-sub')!;
 const dropOverlay = document.getElementById('drop-overlay')!;
 const fileInput = document.getElementById('file-input') as HTMLInputElement;
+const diagramFileInput = document.getElementById('diagram-file-input') as HTMLInputElement;
 
+// Parts drawer elements
 const partsDrawer = document.getElementById('parts-drawer')!;
 const partsCountEl = document.getElementById('parts-count')!;
 const partsListEl = document.getElementById('parts-list')!;
+const partsTransformBar = document.getElementById('parts-transform-bar')!;
 const btnIsolate = document.getElementById('btn-isolate')!;
 const btnShowAll = document.getElementById('btn-show-all')!;
+const btnPartRx = document.getElementById('btn-part-rx')!;
+const btnPartRy = document.getElementById('btn-part-ry')!;
+const btnPartRz = document.getElementById('btn-part-rz')!;
+const btnPartSmaller = document.getElementById('btn-part-smaller')!;
+const btnPartBigger = document.getElementById('btn-part-bigger')!;
+const btnPartDelete = document.getElementById('btn-part-delete')!;
+
+// 2D -> 3D Modal elements
+const diagramModal = document.getElementById('diagram-modal')!;
+const diagramSourceName = document.getElementById('diagram-source-name')!;
+const diagramPreview = document.getElementById('diagram-preview') as HTMLCanvasElement;
+const diagramStats = document.getElementById('diagram-stats')!;
+const diagramRec = document.getElementById('diagram-rec')!;
+const btnDiagramClose = document.getElementById('btn-diagram-close')!;
+const btnDiagramUpload = document.getElementById('btn-diagram-upload')!;
+const btnSampleFlange = document.getElementById('btn-sample-flange')!;
+const btnSampleNozzle = document.getElementById('btn-sample-nozzle')!;
+const btnDiagramAdd = document.getElementById('btn-diagram-add')!;
+const btnDiagramReplace = document.getElementById('btn-diagram-replace')!;
+
+const slThickness = document.getElementById('sl-thickness') as HTMLInputElement;
+const slThreshold = document.getElementById('sl-threshold') as HTMLInputElement;
+const slSmooth = document.getElementById('sl-smooth') as HTMLInputElement;
+const slSize = document.getElementById('sl-size') as HTMLInputElement;
+const valThickness = document.getElementById('val-thickness')!;
+const valThreshold = document.getElementById('val-threshold')!;
+const valSmooth = document.getElementById('val-smooth')!;
+const valSize = document.getElementById('val-size')!;
+const chkBevel = document.getElementById('chk-bevel') as HTMLInputElement;
+const chkDenoise = document.getElementById('chk-denoise') as HTMLInputElement;
+
+const dModePills = Array.from(document.querySelectorAll<HTMLButtonElement>('#diagram-mode-pills .pill'));
+const dStylePills = Array.from(document.querySelectorAll<HTMLButtonElement>('#diagram-style-pills .pill'));
+const dOrientPills = Array.from(document.querySelectorAll<HTMLButtonElement>('#diagram-orient-pills .pill'));
 
 const btnExplode = document.getElementById('btn-explode')!;
 const btnReset = document.getElementById('btn-reset')!;
@@ -57,6 +108,118 @@ let trackingBusy = false;
 let selectedPartId: number | null = null;
 let loadSeq = 0;
 
+// 2D Diagram Synthesis State
+let diagramSource: { gray: Uint8Array; width: number; height: number; name: string } | null = null;
+let diagramAnalysis: DiagramAnalysis | null = null;
+let diagramParams: Diagram2DParams = { ...DEFAULT_DIAGRAM_PARAMS };
+
+function isImageFile(file: File): boolean {
+  return /\.(jpe?g|png|webp|svg|bmp)$/i.test(file.name) || file.type.startsWith('image/');
+}
+
+// ------------------------------------------------------------------
+// 2D CAD Diagram -> 3D Solid Synthesis Modal
+// ------------------------------------------------------------------
+function syncDiagramPills(): void {
+  for (const b of dModePills) b.classList.toggle('active', b.dataset.dmode === diagramParams.mode);
+  for (const b of dStylePills) b.classList.toggle('active', b.dataset.dstyle === diagramParams.inputStyle);
+  for (const b of dOrientPills) b.classList.toggle('active', b.dataset.dorient === diagramParams.orientation);
+  slThickness.value = String(diagramParams.thicknessRatio);
+  valThickness.textContent = `${Math.round(diagramParams.thicknessRatio * 100)}%`;
+  slThreshold.value = String(diagramParams.thresholdBias);
+  valThreshold.textContent =
+    Math.abs(diagramParams.thresholdBias) < 0.01
+      ? 'AUTO'
+      : `${diagramParams.thresholdBias > 0 ? '+' : ''}${Math.round(diagramParams.thresholdBias * 100)}`;
+  slSmooth.value = String(diagramParams.smoothing);
+  valSmooth.textContent = `${Math.round(diagramParams.smoothing * 100)}%`;
+  slSize.value = String(diagramParams.assemblyScale);
+  valSize.textContent = `${Math.round(diagramParams.assemblyScale * 100)}%`;
+  chkBevel.checked = diagramParams.bevel;
+  chkDenoise.checked = diagramParams.denoise;
+}
+
+function recomputeDiagram(applyAutoRecommendation = false): void {
+  if (!diagramSource) return;
+  diagramAnalysis = analyzeDiagram(
+    diagramSource.gray,
+    diagramSource.width,
+    diagramSource.height,
+    diagramParams,
+  );
+  if (applyAutoRecommendation) {
+    diagramParams.mode = diagramAnalysis.recommendedMode;
+    syncDiagramPills();
+  }
+  renderDiagramPreview(
+    diagramPreview,
+    diagramAnalysis,
+    diagramParams,
+    viewer.currentRenderMode === 'paper',
+  );
+
+  const symPct = Math.round(diagramAnalysis.symmetryScore * 100);
+  diagramStats.textContent =
+    `${diagramAnalysis.solidCount} SOLID · ${diagramAnalysis.holeCount} HOLES · ` +
+    `${diagramAnalysis.detectedStyle.toUpperCase()} · SYM ${symPct}%`;
+  diagramRec.textContent = `REC: ${diagramAnalysis.recommendedMode.toUpperCase()}`;
+}
+
+function openDiagramSource(src: { gray: Uint8Array; width: number; height: number; name: string }): void {
+  diagramSource = src;
+  diagramParams = { ...DEFAULT_DIAGRAM_PARAMS };
+  diagramSourceName.textContent = src.name;
+  diagramModal.classList.remove('hidden');
+  syncDiagramPills();
+  recomputeDiagram(true);
+}
+
+async function openDiagramFile(file: File): Promise<void> {
+  try {
+    const src = await decodeImageFile(file);
+    openDiagramSource(src);
+  } catch (err) {
+    console.error(err);
+    diagramStats.textContent = err instanceof Error ? err.message.toUpperCase() : 'IMAGE DECODE ERROR';
+  }
+}
+
+function closeDiagramModal(): void {
+  diagramModal.classList.add('hidden');
+}
+
+function commitDiagramToScene(addToExisting: boolean): void {
+  if (!diagramSource || !diagramAnalysis) return;
+  try {
+    const group = build3DFromDiagram(diagramAnalysis, diagramParams, diagramSource.name);
+    if (addToExisting) {
+      const addedId = viewer.addPartToAssembly(group, diagramSource.name, diagramParams.assemblyScale);
+      selectedPartId = addedId;
+      // Switch to INSPECT mode & open parts drawer so user can immediately pinch-drag & orient the new piece
+      setInteractionMode('INSPECT');
+      if (!partsDrawer.classList.contains('open')) {
+        togglePartsDrawer();
+      } else {
+        refreshPartsDrawer();
+      }
+      sfx.engage();
+    } else {
+      const parts = viewer.setModelFromObject(group, diagramSource.name);
+      selectedPartId = null;
+      modelFormatEl.textContent = '2D→3D';
+      modelNameEl.textContent = diagramSource.name;
+      modelMetaEl.textContent =
+        `${parts} ${parts === 1 ? 'PART' : 'PARTS'} · ${diagramParams.mode.toUpperCase()} · FROM 2D CAD`;
+      refreshPartsDrawer();
+      sfx.modeSwitch();
+    }
+    closeDiagramModal();
+  } catch (err) {
+    console.error(err);
+    diagramStats.textContent = err instanceof Error ? err.message.toUpperCase() : 'CONVERSION FAILED';
+  }
+}
+
 // ------------------------------------------------------------------
 // CAD Assembly Part Tree Drawer
 // ------------------------------------------------------------------
@@ -64,6 +227,7 @@ function refreshPartsDrawer(): void {
   const summaries = viewer.getPartSummaries();
   partsCountEl.textContent = `ASSEMBLY · ${summaries.length} ${summaries.length === 1 ? 'SOLID' : 'SOLIDS'}`;
   partsListEl.innerHTML = '';
+  partsTransformBar.classList.toggle('hidden', selectedPartId === null);
 
   for (const part of summaries) {
     const li = document.createElement('li');
@@ -154,14 +318,24 @@ async function loadCatalogModel(index: number): Promise<void> {
 }
 
 async function handleDroppedFiles(files: FileList | File[]): Promise<void> {
-  if (!files || files.length === 0) return;
+  const list = Array.from(files);
+  if (list.length === 0) return;
+
+  // If the drop contains a 2D image/diagram (and no .gltf companion), launch the 2D -> 3D synthesizer!
+  const has3D = list.some((f) => /\.(step|stp|iges|igs|brep|brp|glb|gltf|stl|obj)$/i.test(f.name));
+  const imgFile = list.find(isImageFile);
+  if (!has3D && imgFile) {
+    await openDiagramFile(imgFile);
+    return;
+  }
+
   const seq = ++loadSeq;
   modelFormatEl.textContent = 'CAD';
   modelNameEl.textContent = 'IMPORTING CAD MODEL…';
   modelMetaEl.textContent = 'OPENCASCADE / MESH LOADER';
 
   try {
-    const res = await loadModelsFromFiles(files);
+    const res = await loadModelsFromFiles(list);
     if (seq !== loadSeq) return;
     applyLoadedModel(res, 'LOCAL FILE');
   } catch (err) {
@@ -199,7 +373,7 @@ function updateCameraUi(state: 'off' | 'loading' | 'live' | 'error', errorMsg?: 
     btnStartCta.textContent = 'ENABLE HAND TRACKING';
     btnStartCta.classList.remove('passive');
     centerSub.textContent =
-      'NO CAMERA FEED SHOWN · LOCAL OPENCASCADE CAD ENGINE · DROP .STEP / .IGES / .BREP / .GLB / .STL / .OBJ';
+      'NO CAMERA FEED SHOWN · DROP .STEP / .IGES / .GLB / .STL OR 2D .JPG/.PNG CAD DIAGRAMS';
     centerPrompt.classList.remove('hidden');
   }
 }
@@ -236,6 +410,9 @@ function setRenderMode(mode: RenderMode): void {
   for (const btn of renderButtons) {
     btn.classList.toggle('active', btn.dataset.render === mode);
   }
+  if (!diagramModal.classList.contains('hidden') && diagramAnalysis) {
+    renderDiagramPreview(diagramPreview, diagramAnalysis, diagramParams, mode === 'paper');
+  }
 }
 
 function setInteractionMode(mode: InteractionMode): void {
@@ -269,15 +446,97 @@ btnStartCta.addEventListener('click', () => {
   if (!tracker.isRunning) void toggleTracking();
 });
 
+// 2D -> 3D Modal wiring
+btn2D.addEventListener('click', () => {
+  if (!diagramSource) {
+    openDiagramSource(createSampleDiagram('flange'));
+  } else {
+    diagramModal.classList.remove('hidden');
+    recomputeDiagram(false);
+  }
+});
+btnDiagramClose.addEventListener('click', closeDiagramModal);
+btnDiagramUpload.addEventListener('click', () => diagramFileInput.click());
+diagramFileInput.addEventListener('change', () => {
+  if (diagramFileInput.files && diagramFileInput.files[0]) {
+    void openDiagramFile(diagramFileInput.files[0]);
+    diagramFileInput.value = '';
+  }
+});
+btnSampleFlange.addEventListener('click', () => openDiagramSource(createSampleDiagram('flange')));
+btnSampleNozzle.addEventListener('click', () => openDiagramSource(createSampleDiagram('nozzle')));
+btnDiagramAdd.addEventListener('click', () => commitDiagramToScene(true));
+btnDiagramReplace.addEventListener('click', () => commitDiagramToScene(false));
+
+for (const b of dModePills) {
+  b.addEventListener('click', () => {
+    diagramParams.mode = b.dataset.dmode as ConvertMode;
+    syncDiagramPills();
+    recomputeDiagram(false);
+  });
+}
+for (const b of dStylePills) {
+  b.addEventListener('click', () => {
+    diagramParams.inputStyle = b.dataset.dstyle as InputStyle;
+    syncDiagramPills();
+    recomputeDiagram(false);
+  });
+}
+for (const b of dOrientPills) {
+  b.addEventListener('click', () => {
+    diagramParams.orientation = b.dataset.dorient as OrientationPreset;
+    syncDiagramPills();
+  });
+}
+slThickness.addEventListener('input', () => {
+  diagramParams.thicknessRatio = parseFloat(slThickness.value);
+  valThickness.textContent = `${Math.round(diagramParams.thicknessRatio * 100)}%`;
+});
+slThreshold.addEventListener('input', () => {
+  diagramParams.thresholdBias = parseFloat(slThreshold.value);
+  valThreshold.textContent =
+    Math.abs(diagramParams.thresholdBias) < 0.01
+      ? 'AUTO'
+      : `${diagramParams.thresholdBias > 0 ? '+' : ''}${Math.round(diagramParams.thresholdBias * 100)}`;
+  recomputeDiagram(false);
+});
+slSmooth.addEventListener('input', () => {
+  diagramParams.smoothing = parseFloat(slSmooth.value);
+  valSmooth.textContent = `${Math.round(diagramParams.smoothing * 100)}%`;
+  recomputeDiagram(false);
+});
+slSize.addEventListener('input', () => {
+  diagramParams.assemblyScale = parseFloat(slSize.value);
+  valSize.textContent = `${Math.round(diagramParams.assemblyScale * 100)}%`;
+});
+chkBevel.addEventListener('change', () => {
+  diagramParams.bevel = chkBevel.checked;
+});
+chkDenoise.addEventListener('change', () => {
+  diagramParams.denoise = chkDenoise.checked;
+  recomputeDiagram(false);
+});
+
+// Parts drawer transform actions
 btnIsolate.addEventListener('click', () => {
   viewer.toggleIsolateActivePart();
   refreshPartsDrawer();
 });
-
 btnShowAll.addEventListener('click', () => {
   selectedPartId = null;
   viewer.showAllParts();
   refreshPartsDrawer();
+});
+btnPartRx.addEventListener('click', () => viewer.rotatePinnedPart('x', Math.PI / 2));
+btnPartRy.addEventListener('click', () => viewer.rotatePinnedPart('y', Math.PI / 2));
+btnPartRz.addEventListener('click', () => viewer.rotatePinnedPart('z', Math.PI / 2));
+btnPartSmaller.addEventListener('click', () => viewer.scalePinnedPart(0.85));
+btnPartBigger.addEventListener('click', () => viewer.scalePinnedPart(1.18));
+btnPartDelete.addEventListener('click', () => {
+  if (viewer.removePinnedPart()) {
+    selectedPartId = null;
+    refreshPartsDrawer();
+  }
 });
 
 btnUpload.addEventListener('click', () => fileInput.click());
@@ -321,7 +580,7 @@ for (const btn of modeButtons) {
   });
 }
 
-// Drag & drop custom CAD / 3D models anywhere on viewport
+// Drag & drop custom 3D CAD OR 2D JPG/PNG diagrams anywhere on viewport
 let dragDepth = 0;
 window.addEventListener('dragenter', (e) => {
   e.preventDefault();
@@ -346,13 +605,23 @@ window.addEventListener('drop', (e) => {
 
 // Keyboard shortcuts (complete demo fallback)
 window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !diagramModal.classList.contains('hidden')) {
+    closeDiagramModal();
+    return;
+  }
   if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
   const k = e.key.toLowerCase();
   if (k === '1') setRenderMode('solid');
   else if (k === '2') setRenderMode('cad');
   else if (k === '3') setRenderMode('xray');
   else if (k === '4') setRenderMode('paper');
-  else if (k === 'm') {
+  else if (k === 'd') {
+    if (!diagramSource) openDiagramSource(createSampleDiagram('flange'));
+    else {
+      diagramModal.classList.toggle('hidden');
+      if (!diagramModal.classList.contains('hidden')) recomputeDiagram(false);
+    }
+  } else if (k === 'm') {
     const next = viewer.cycleInteractionMode();
     setInteractionMode(next);
     sfx.modeSwitch();
