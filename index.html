@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>PEARCE — Spatial 3D CAD</title>
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="gl-canvas"></canvas>
+      <canvas id="hud-canvas"></canvas>
+
+      <!-- Hidden offscreen video for MediaPipe — NEVER visible to user -->
+      <video id="tracker-video" playsinline muted autoplay aria-hidden="true"></video>
+
+      <!-- Edge tracking warnings (subtle monochrome border glow) -->
+      <div class="edge-warn edge-left" id="edge-left"></div>
+      <div class="edge-warn edge-right" id="edge-right"></div>
+      <div class="edge-warn edge-top" id="edge-top"></div>
+      <div class="edge-warn edge-bottom" id="edge-bottom"></div>
+
+      <!-- Minimal monochrome HUD -->
+      <header class="hud-top">
+        <div class="hud-top-left">
+          <span class="brand">PEARCE</span>
+          <span class="sep">/</span>
+          <button class="hud-btn" id="btn-prev-model" title="Previous model (←)">‹</button>
+          <span class="model-name" id="model-name">LOADING…</span>
+          <button class="hud-btn" id="btn-next-model" title="Next model (→)">›</button>
+          <span class="model-meta" id="model-meta"></span>
+        </div>
+
+        <div class="hud-top-right">
+          <div class="pill-group" id="render-modes" aria-label="Render mode">
+            <button class="pill active" data-render="solid" title="Key 1">SOLID</button>
+            <button class="pill" data-render="cad" title="Key 2">CAD</button>
+            <button class="pill" data-render="xray" title="Key 3">X-RAY</button>
+            <button class="pill" data-render="paper" title="Key 4">PAPER</button>
+          </div>
+          <button class="hud-btn hud-btn-bordered" id="btn-upload" title="Load .glb / .gltf / .stl / .obj">
+            + LOAD
+          </button>
+          <button class="hud-btn hud-btn-bordered" id="btn-camera" title="Enable / disable hand tracking (Space)">
+            <span class="status-dot" id="camera-dot"></span>
+            <span id="camera-label">TRACKING OFF</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Center idle prompt / camera start CTA -->
+      <div class="center-prompt" id="center-prompt">
+        <button class="start-cta" id="btn-start-cta">ENABLE HAND TRACKING</button>
+        <div class="center-sub" id="center-sub">
+          NO CAMERA FEED SHOWN · LOCAL ON-DEVICE TRACKING · DRAG &amp; DROP ANY GLB / STL / OBJ
+        </div>
+      </div>
+
+      <!-- Drop overlay -->
+      <div class="drop-overlay" id="drop-overlay">
+        <div class="drop-box">DROP 3D MODEL (.GLB · .GLTF · .STL · .OBJ)</div>
+      </div>
+
+      <!-- Hidden file input -->
+      <input id="file-input" type="file" accept=".glb,.gltf,.stl,.obj,.bin,.png,.jpg,.jpeg" multiple hidden />
+
+      <!-- Bottom status bar & minimal gesture legend -->
+      <footer class="hud-bottom">
+        <div class="hud-bottom-left">
+          <div class="pill-group" id="interaction-modes" aria-label="Interaction mode">
+            <button class="pill active" data-mode="VIEW" title="Key M">VIEW</button>
+            <button class="pill" data-mode="SECTION" title="Key M">SECTION</button>
+            <button class="pill" data-mode="INSPECT" title="Key M">INSPECT</button>
+          </div>
+          <span class="sep">·</span>
+          <span class="status-text" id="status-text">IDLE</span>
+          <span class="sep">·</span>
+          <span class="hands-readout" id="hands-readout">HANDS 0</span>
+        </div>
+
+        <div class="hud-bottom-right" id="gesture-legend">
+          <span class="legend-item" data-action="rotate"><b>●</b> ROTATE</span>
+          <span class="legend-item" data-action="scale"><b>●●</b> SCALE / PAN</span>
+          <span class="legend-item" data-action="explode"><b>■■</b> EXPLODE</span>
+          <span class="legend-item" data-action="point"><b>+</b> SCAN / PICK</span>
+          <span class="legend-item" data-action="dwell"><b>○</b> HOLD 1S MODE</span>
+          <button class="hud-btn" id="btn-explode" title="Toggle explode (E)">EXP</button>
+          <button class="hud-btn" id="btn-reset" title="Reset view (R)">RST</button>
+          <button class="hud-btn" id="btn-audio" title="Toggle micro-audio ticks (A)">SFX</button>
+        </div>
+      </footer>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

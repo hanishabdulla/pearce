@@ -1,0 +1,369 @@
+:root {
+  --bg: #040404;
+  --fg: #f5f5f5;
+  --fg-dim: rgba(245, 245, 245, 0.48);
+  --fg-faint: rgba(245, 245, 245, 0.16);
+  --line: rgba(245, 245, 245, 0.18);
+  --line-strong: rgba(245, 245, 245, 0.65);
+  --panel: rgba(8, 8, 8, 0.6);
+  --font-mono: ui-monospace, 'SF Mono', 'JetBrains Mono', 'IBM Plex Mono', Menlo, Monaco, Consolas, monospace;
+}
+
+body.theme-paper {
+  --bg: #f4f4f2;
+  --fg: #0b0b0b;
+  --fg-dim: rgba(11, 11, 11, 0.5);
+  --fg-faint: rgba(11, 11, 11, 0.14);
+  --line: rgba(11, 11, 11, 0.18);
+  --line-strong: rgba(11, 11, 11, 0.72);
+  --panel: rgba(244, 244, 242, 0.72);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body,
+#app {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+  user-select: none;
+  -webkit-font-smoothing: antialiased;
+  transition: background-color 260ms ease, color 260ms ease;
+}
+
+#gl-canvas,
+#hud-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+#gl-canvas {
+  z-index: 1;
+  cursor: grab;
+}
+
+#gl-canvas:active {
+  cursor: grabbing;
+}
+
+#hud-canvas {
+  z-index: 2;
+  pointer-events: none;
+}
+
+/* Hidden camera element — strictly invisible, kept alive for requestVideoFrameCallback */
+#tracker-video {
+  position: fixed;
+  top: -10px;
+  left: -10px;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+  z-index: -1;
+}
+
+/* Edge tracking proximity warnings */
+.edge-warn {
+  position: fixed;
+  pointer-events: none;
+  z-index: 3;
+  opacity: 0;
+  transition: opacity 120ms linear;
+}
+
+.edge-left {
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 44px;
+  background: linear-gradient(90deg, var(--fg-faint), transparent);
+}
+
+.edge-right {
+  top: 0;
+  bottom: 0;
+  right: 0;
+  width: 44px;
+  background: linear-gradient(270deg, var(--fg-faint), transparent);
+}
+
+.edge-top {
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 44px;
+  background: linear-gradient(180deg, var(--fg-faint), transparent);
+}
+
+.edge-bottom {
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 44px;
+  background: linear-gradient(0deg, var(--fg-faint), transparent);
+}
+
+/* Top & bottom minimalist HUD bars */
+.hud-top,
+.hud-bottom {
+  position: fixed;
+  left: 20px;
+  right: 20px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  pointer-events: none;
+}
+
+.hud-top {
+  top: 18px;
+}
+
+.hud-bottom {
+  bottom: 18px;
+}
+
+.hud-top-left,
+.hud-top-right,
+.hud-bottom-left,
+.hud-bottom-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  pointer-events: auto;
+  flex-wrap: wrap;
+}
+
+.brand {
+  font-weight: 700;
+  letter-spacing: 0.22em;
+  color: var(--fg);
+}
+
+.sep {
+  color: var(--fg-faint);
+}
+
+.model-name {
+  color: var(--fg);
+  font-weight: 500;
+}
+
+.model-meta {
+  color: var(--fg-dim);
+  font-size: 10px;
+}
+
+.pill-group {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  backdrop-filter: blur(8px);
+}
+
+.pill,
+.hud-btn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--fg-dim);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  padding: 5px 9px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: color 120ms ease, background-color 120ms ease, border-color 120ms ease;
+}
+
+.pill:hover,
+.hud-btn:hover {
+  color: var(--fg);
+}
+
+.pill.active {
+  background: var(--fg);
+  color: var(--bg);
+}
+
+.hud-btn-bordered {
+  border: 1px solid var(--line);
+  background: var(--panel);
+  backdrop-filter: blur(8px);
+}
+
+.hud-btn-bordered:hover {
+  border-color: var(--line-strong);
+}
+
+.hud-btn.active {
+  color: var(--fg);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  border: 1px solid var(--fg-dim);
+  background: transparent;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.status-dot.live {
+  background: var(--fg);
+  border-color: var(--fg);
+}
+
+.status-dot.loading {
+  border-color: var(--fg);
+  animation: pulse 900ms ease-in-out infinite;
+}
+
+@keyframes pulse {
+  0%,
+  100% {
+    opacity: 0.25;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.status-text {
+  color: var(--fg);
+  min-width: 140px;
+}
+
+.hands-readout {
+  color: var(--fg-dim);
+}
+
+.legend-item {
+  color: var(--fg-dim);
+  font-size: 10px;
+  transition: color 120ms ease, opacity 120ms ease;
+}
+
+.legend-item b {
+  font-weight: 400;
+  margin-right: 3px;
+}
+
+.legend-item.active {
+  color: var(--fg);
+}
+
+/* Center subtle prompt / CTA */
+.center-prompt {
+  position: fixed;
+  left: 50%;
+  bottom: 70px;
+  transform: translateX(-50%);
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  text-align: center;
+  transition: opacity 280ms ease, transform 280ms ease;
+}
+
+.center-prompt.hidden {
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-50%, 8px);
+}
+
+.start-cta {
+  appearance: none;
+  border: 1px solid var(--line-strong);
+  background: var(--panel);
+  color: var(--fg);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  padding: 10px 22px;
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.start-cta:hover {
+  background: var(--fg);
+  color: var(--bg);
+}
+
+.start-cta.passive {
+  border-color: var(--line);
+  color: var(--fg-dim);
+  pointer-events: none;
+}
+
+.center-sub {
+  font-size: 9px;
+  color: var(--fg-dim);
+  letter-spacing: 0.16em;
+}
+
+/* Drag and drop overlay */
+.drop-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  background: rgba(0, 0, 0, 0.78);
+  backdrop-filter: blur(6px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 150ms ease;
+}
+
+.drop-overlay.visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.drop-box {
+  border: 1px dashed var(--fg);
+  padding: 36px 48px;
+  color: var(--fg);
+  font-size: 12px;
+  letter-spacing: 0.18em;
+}
+
+@media (max-width: 960px) {
+  .legend-item {
+    display: none;
+  }
+  .model-meta {
+    display: none;
+  }
+}
